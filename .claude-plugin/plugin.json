@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "allience-frontier-vault",
+  "displayName": "Allience Frontier Vault",
+  "version": "0.1.0",
+  "description": "Lets Claude find and use 1Password credentials through the afv command line tool without printing them. Independent project, not affiliated with 1Password.",
+  "author": {
+    "name": "VeigaPunk",
+    "url": "https://github.com/VeigaPunk"
+  },
+  "homepage": "https://github.com/VeigaPunk/allience-frontier-vault",
+  "repository": "https://github.com/VeigaPunk/allience-frontier-vault",
+  "license": "MIT",
+  "keywords": [
+    "secrets",
+    "credentials",
+    "password-manager",
+    "cli",
+    "environment-variables"
+  ],
+  "documentationUrl": "https://github.com/VeigaPunk/allience-frontier-vault#readme",
+  "supportUrl": "https://github.com/VeigaPunk/allience-frontier-vault/issues",
+  "privacyPolicyUrl": "https://github.com/VeigaPunk/allience-frontier-vault/blob/main/PRIVACY.md",
+  "skills": "./skill/"
+}
