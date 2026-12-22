@@ -281,6 +281,7 @@ func TestReferences(t *testing.T) {
 		"Dev/GitHub/Security/rc":   "rc-plain-text",
 		"GitHub/notes":             "recovery: 1111-2222",
 		"GitHub/one-time password": "287082",
+
 		"op://Dev/GitHub/Security/otp?attribute=otp": "287082",
 	} {
 		if got := h.ok("", "get", ref); got != want+"\n" {
