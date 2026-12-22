@@ -118,7 +118,16 @@ Values shorter than four characters are not masked.
 ## For agents
 
 [`skill/afv/SKILL.md`](skill/afv/SKILL.md) teaches Claude Code and similar tools to use `afv`
-without printing secrets: `cp -r skill/afv ~/.claude/skills/`.
+without printing secrets. In Claude Code, install it as a plugin:
+
+```
+/plugin marketplace add VeigaPunk/ds4cc-marketplace
+/plugin install allience-frontier-vault@ds4cc
+```
+
+The plugin adds only the skill. Install `afv` itself and log in as in the [quick start](#quick-start).
+For other agents, copy the `skill/afv` folder into their skills directory.
+[PRIVACY.md](PRIVACY.md) says what is read, sent and stored.
 
 ## Development
 
