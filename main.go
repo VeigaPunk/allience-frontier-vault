@@ -73,6 +73,13 @@ type app struct {
 
 func main() {
 	a := &app{defaultPaths(), os.Stdin, os.Stdout, os.Stderr, dial, time.Now}
+	if len(os.Args) == 2 && os.Args[1] == "bridge" {
+		if err := a.bridge(context.Background(), os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "afv:", clean(err.Error()))
+			os.Exit(exitFailure)
+		}
+		return
+	}
 	os.Exit(a.main(context.Background(), os.Args[1:]))
 }
 
@@ -279,6 +286,7 @@ func (s *store) count() string {
 
 type listing struct {
 	Vault    string   `json:"vault"`
+	VaultID  string   `json:"vault_id"`
 	Item     string   `json:"item"`
 	ID       string   `json:"id"`
 	Category string   `json:"category"`
@@ -287,7 +295,7 @@ type listing struct {
 }
 
 func list(v vault, it op.Item) listing {
-	l := listing{v.Title, it.Title, it.ID, string(it.Category), []string{}, append([]string{}, it.Tags...)}
+	l := listing{v.Title, v.ID, it.Title, it.ID, string(it.Category), []string{}, append([]string{}, it.Tags...)}
 	for _, w := range it.Websites {
 		site, _, _ := strings.Cut(w.URL, "?") // a query can carry a token
 		l.Websites = append(l.Websites, site)
@@ -332,7 +340,8 @@ type shownField struct {
 	Field   string  `json:"field"`
 	ID      string  `json:"id"`
 	Type    string  `json:"type"`
-	Value   *string `json:"value"` // null: hidden
+	Value   *string `json:"value"`            // null: hidden
+	Period  int     `json:"period,omitempty"` // seconds a one-time password is valid
 }
 
 func (a *app) show(_ context.Context, o *options) (int, error) {
@@ -357,9 +366,14 @@ func (a *app) show(_ context.Context, o *options) (int, error) {
 		if f.Value == "" {
 			continue
 		}
-		row := shownField{sectionTitle(it, f), f.Title, f.ID, string(f.FieldType), nil}
+		row := shownField{sectionTitle(it, f), f.Title, f.ID, string(f.FieldType), nil, 0}
 		if visible(it, f) {
 			row.Value = &f.Value
+		}
+		if f.FieldType == op.ItemFieldTypeTOTP {
+			if t, err := parseTOTP(f.Value); err == nil {
+				row.Period = t.period
+			}
 		}
 		fields = append(fields, row)
 	}
@@ -481,12 +495,13 @@ func (a *app) status(_ context.Context, o *options) (int, error) {
 	if o.has("--json") {
 		type row struct {
 			Vault    string `json:"vault"`
+			ID       string `json:"id"`
 			Items    int    `json:"items"`
 			Complete bool   `json:"complete"`
 		}
 		rows := []row{}
 		for _, v := range s.Vaults {
-			rows = append(rows, row{v.Title, len(v.Items), v.Complete})
+			rows = append(rows, row{v.Title, v.ID, len(v.Items), v.Complete})
 		}
 		return 0, a.json(map[string]any{"pulled": info.ModTime().UTC().Format(time.RFC3339), "vaults": rows})
 	}

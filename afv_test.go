@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -123,7 +124,7 @@ func newHarness(t *testing.T) *harness {
 	f := newFake()
 	h := &harness{t: t, remote: f}
 	h.app = &app{
-		paths: paths{filepath.Join(dir, "c/key"), filepath.Join(dir, "d/store"), filepath.Join(dir, "d/lock")},
+		paths: paths{key: filepath.Join(dir, "c/key"), store: filepath.Join(dir, "d/store"), lock: filepath.Join(dir, "d/lock")},
 		dial:  func(context.Context, string) (remote, error) { return f, nil },
 		now:   func() time.Time { return time.Unix(59, 0) },
 	}
@@ -253,9 +254,9 @@ func TestPullKeepsWhatItCannotRead(t *testing.T) {
 		t.Error("not retried:", out)
 	}
 	before, _ := os.ReadFile(h.paths.store)
-	h.remote.err = errors.New("denied for ops_abc123")
-	if msg := h.fails(exitUpstream, "", "pull"); strings.Contains(msg, "abc123") {
-		t.Error("token printed:", msg)
+	h.remote.err = errors.New("denied for ops_abc123 (recovered by wazero)\nwasm stack trace:\n\tcore")
+	if msg := h.fails(exitUpstream, "", "pull"); strings.Contains(msg, "abc123") || strings.Contains(msg, "stack") {
+		t.Error("token or stack trace printed:", msg)
 	}
 	if after, _ := os.ReadFile(h.paths.store); !bytes.Equal(before, after) {
 		t.Error("a failed pull changed the store")
@@ -440,5 +441,56 @@ func TestStrictUsageAndLocking(t *testing.T) {
 func TestCleanStripsTerminalControl(t *testing.T) {
 	if got := clean("a\x1b[2J\nb\u202e"); strings.ContainsAny(got, "\x1b\n\u202e") {
 		t.Errorf("%q", got)
+	}
+}
+
+func TestBridge(t *testing.T) {
+	h := newHarness(t)
+	key := strings.Repeat("ab", 32)
+	talk := func(key string, requests ...request) map[int]response {
+		t.Helper()
+		in, w := io.Pipe()
+		r, out := io.Pipe()
+		done := make(chan error, 1)
+		go func() { done <- h.bridge(context.Background(), in, out) }()
+		enc, dec := json.NewEncoder(w), json.NewDecoder(r)
+		enc.Encode(hello{key})
+		got := map[int]response{}
+		for i, q := range requests { // one at a time: login has to finish first
+			q.ID = i
+			enc.Encode(q)
+			var a response
+			if err := dec.Decode(&a); err != nil {
+				t.Fatal(err)
+			}
+			got[a.ID] = a
+		}
+		w.Close()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	got := talk(key,
+		request{Args: []string{"login"}, Stdin: "ops_token"},
+		request{Args: []string{"get", "v1/i1/password"}},
+		request{Args: []string{"set", "v1/i1/password"}, Stdin: strings.Repeat("x", 100_000)},
+		request{Args: []string{"show", "v1/i1", "--json"}},
+		request{Args: []string{"get", "nope"}},
+		request{Args: []string{"run", "--", "true"}})
+	if got[1].Out != "hunter2-secret\n" || got[2].Out != "updated\n" || !strings.Contains(got[3].Out, `"period":30`) {
+		t.Error(got[1], got[2], got[3])
+	}
+	if got[4].Code != exitNotFound || got[4].Err == "" || got[5].Code != exitUsage {
+		t.Error(got[4], got[5])
+	}
+	if _, err := os.Stat(h.paths.key); !errors.Is(err, os.ErrNotExist) {
+		t.Error("the bridge wrote a key file")
+	}
+	if got := talk(strings.Repeat("cd", 32), request{Args: []string{"ls"}}); got[0].Code != exitFailure {
+		t.Error("another key opened the store")
+	}
+	if err := h.bridge(context.Background(), strings.NewReader(`{"key":"short"}`), io.Discard); err == nil {
+		t.Error("a short key was accepted")
 	}
 }

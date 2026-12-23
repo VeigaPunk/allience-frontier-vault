@@ -34,7 +34,10 @@ type vault struct {
 
 const magic = "AFV1"
 
-type paths struct{ key, store, lock string }
+type paths struct {
+	key, store, lock string
+	memKey           []byte // set by the bridge: the key itself, instead of the key file
+}
 
 func xdg(env, fallback string) string {
 	if d := os.Getenv(env); filepath.IsAbs(d) {
@@ -72,6 +75,9 @@ func (p paths) lockStore() (release func(), err error) {
 }
 
 func (p paths) aead(create bool) (cipher.AEAD, error) {
+	if p.memKey != nil {
+		return sealer(p.memKey)
+	}
 	raw, err := os.ReadFile(p.key)
 	if errors.Is(err, fs.ErrNotExist) && create {
 		key := make([]byte, 32)
@@ -91,6 +97,10 @@ func (p paths) aead(create bool) (cipher.AEAD, error) {
 	if err != nil || len(key) != 32 {
 		return nil, fail(exitFailure, "%s is not an afv key", p.key)
 	}
+	return sealer(key)
+}
+
+func sealer(key []byte) (cipher.AEAD, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err

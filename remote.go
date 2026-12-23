@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"strings"
 
 	op "github.com/1password/onepassword-sdk-go"
 )
@@ -43,7 +44,9 @@ func (s sdk) Put(ctx context.Context, i op.Item) (op.Item, error) { return s.c.I
 var tokenPattern = regexp.MustCompile(`ops_[A-Za-z0-9_\-+/=]+`)
 
 func upstream(err error) error {
-	return fail(exitUpstream, "1Password: %s", tokenPattern.ReplaceAllString(err.Error(), "ops_…"))
+	// A failed request ends inside the SDK's WebAssembly core, which appends its stack trace.
+	text, _, _ := strings.Cut(err.Error(), " (recovered by wazero)")
+	return fail(exitUpstream, "1Password: %s", tokenPattern.ReplaceAllString(text, "ops_…"))
 }
 
 const batch = 50 // items per GetAll call

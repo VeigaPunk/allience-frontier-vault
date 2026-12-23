@@ -70,6 +70,25 @@ code of the command, `126` or `127` if it cannot start.
 
 Reads show the last pull. To keep it fresh, run `afv pull` from cron or a systemd timer.
 
+## Android app
+
+[**Download afv for Android**](https://github.com/VeigaPunk/allience-frontier-vault/raw/main/android/afv-0.1.0-arm64-v8a.apk)
+(64-bit ARM, Android 11 or newer). It is the same program with a screen in front of it: connect once
+with the token, then search, copy, show one-time codes, and create or change logins. No third-party
+libraries beyond those of `afv` itself.
+
+- The key of the store is sealed by the phone's secure hardware and opens with your fingerprint,
+  face or screen lock. It is never written in clear.
+- The vault locks when the screen turns off and after a minute in another app. Locking ends the
+  process that held the decrypted data.
+- A copied secret leaves the clipboard after a minute, while Android lets the app run. Screenshots
+  and the app switcher show nothing.
+- It does not fill in passwords in other apps; copy and paste them.
+
+To build it, with the Android SDK, NDK 29 and Go: `cd android && gradle assembleRelease` (Gradle 8.13+,
+JDK 17+). `-Pabis=x86_64` builds for an emulator. The APK has to be signed before it installs.
+[`bridge.go`](bridge.go) is how the app talks to `afv`.
+
 ## How it works
 
 ```mermaid
@@ -110,7 +129,7 @@ Values shorter than four characters are not masked.
 
 ## Limitations
 
-- Linux and macOS. The tests run on both; Windows is not supported.
+- Linux, macOS and Android. The tests run on Linux and macOS; Windows is not supported.
 - Files and documents attached to items are not pulled. Passkeys are not available through the SDK.
 - 1Password refuses `set` on an item with field types that its SDK does not support.
 - There is no delete. Do that in 1Password; the next `pull` follows.
