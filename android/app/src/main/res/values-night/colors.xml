@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="paper">#10141C</color>
+    <color name="panel">#1A202B</color>
+    <color name="ink">#F3F0E9</color>
+    <color name="quiet">#9CA3B2</color>
+    <color name="line">#2B3340</color>
+    <color name="key">#FFC53D</color>
+    <color name="on_key">#10141C</color>
+    <color name="alert">#FF9C8F</color>
+</resources>

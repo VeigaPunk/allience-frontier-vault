@@ -141,34 +141,50 @@ func (s *store) resolve(text string, now time.Time) (string, error) {
 	return f.Value, nil
 }
 
-// totp computes an RFC 6238 code from an otpauth:// URI or a bare base32 seed.
-func totp(seed string, now time.Time) (string, error) {
-	digits, period, algorithm := 6, 30, sha1.New
+type totpSpec struct {
+	key            []byte
+	digits, period int
+	algorithm      func() hash.Hash
+}
+
+// parseTOTP reads an otpauth:// URI or a bare base32 seed.
+func parseTOTP(seed string) (totpSpec, error) {
+	t := totpSpec{digits: 6, period: 30, algorithm: sha1.New}
 	if u, err := url.Parse(seed); err == nil && u.Scheme == "otpauth" {
 		q := u.Query()
 		seed = q.Get("secret")
 		if n, err := strconv.Atoi(q.Get("digits")); err == nil {
-			digits = n
+			t.digits = n
 		}
 		if n, err := strconv.Atoi(q.Get("period")); err == nil {
-			period = n
+			t.period = n
 		}
 		switch strings.ToUpper(q.Get("algorithm")) {
 		case "", "SHA1":
 		case "SHA256":
-			algorithm = sha256.New
+			t.algorithm = sha256.New
 		case "SHA512":
-			algorithm = sha512.New
+			t.algorithm = sha512.New
 		default:
-			return "", fail(exitFailure, "unsupported one-time password algorithm")
+			return t, fail(exitFailure, "unsupported one-time password algorithm")
 		}
 	}
 	clean := strings.ToUpper(strings.NewReplacer(" ", "", "-", "", "=", "").Replace(seed))
 	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(clean)
-	if err != nil || len(key) == 0 || digits < 6 || digits > 9 || period < 1 {
-		return "", fail(exitFailure, "the one-time password field holds no usable seed")
+	if err != nil || len(key) == 0 || t.digits < 6 || t.digits > 9 || t.period < 1 {
+		return t, fail(exitFailure, "the one-time password field holds no usable seed")
 	}
-	return hotp(algorithm, key, uint64(now.Unix())/uint64(period), digits), nil
+	t.key = key
+	return t, nil
+}
+
+// totp computes an RFC 6238 code.
+func totp(seed string, now time.Time) (string, error) {
+	t, err := parseTOTP(seed)
+	if err != nil {
+		return "", err
+	}
+	return hotp(t.algorithm, t.key, uint64(now.Unix())/uint64(t.period), t.digits), nil
 }
 
 func hotp(algorithm func() hash.Hash, key []byte, counter uint64, digits int) string {
