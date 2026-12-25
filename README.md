@@ -85,6 +85,13 @@ libraries beyond those of `afv` itself.
   and the app switcher show nothing.
 - It does not fill in passwords in other apps; copy and paste them.
 
+To install, open the download on the phone and allow your browser to install apps when Android asks.
+To check the file first, compare it with its
+[SHA-256](android/afv-0.1.0-arm64-v8a.apk.sha256). Every version is signed with the certificate
+`ee529faafeffbf35937f2fb5bd421ec74fe8c91b89c18082fd7230e5e2102a32`, so updates install over the old one.
+
+<img src="android/docs/item.png" width="260" alt="A login in the app: username, hidden password, one-time code and website">
+
 To build it, with the Android SDK, NDK 29 and Go: `cd android && gradle assembleRelease` (Gradle 8.13+,
 JDK 17+). `-Pabis=x86_64` builds for an emulator. The APK has to be signed before it installs.
 [`bridge.go`](bridge.go) is how the app talks to `afv`.
@@ -154,4 +161,5 @@ For other agents, copy the `skill/afv` folder into their skills directory.
 go vet ./... && go test -race ./...   # hermetic: an in-memory 1Password
 ```
 
-MIT.
+MIT. The libraries inside the program keep their own licenses, listed in
+[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
