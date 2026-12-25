@@ -13,8 +13,9 @@ receives no data: there is no telemetry, analytics or crash reporting.
 - **On Android** the store is in the app's private storage, and its key is sealed by the phone's
   secure hardware. Both are left out of backups. Logging out or uninstalling deletes them.
 - **What Claude sees.** The output of the commands it runs: titles, field names, usernames,
-  websites and other values that are not secret. The skill tells Claude not to print secrets, and
-  `afv run` masks them in output. A secret that is printed anyway becomes part of the conversation,
+  websites and other values that are not secret. The skill tells Claude not to print secrets, a
+  hook asks you before a command that would, and `afv run` masks them in output. The hook runs on
+  your machine and sends nothing. A secret that is printed anyway becomes part of the conversation,
   which Anthropic handles under its own privacy policy.
 
 Questions: <https://github.com/VeigaPunk/allience-frontier-vault/issues>

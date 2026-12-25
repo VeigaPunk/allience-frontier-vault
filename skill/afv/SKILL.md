@@ -33,10 +33,13 @@ Rules:
 5. `--rotate` and a plain `set` replace a value in 1Password. Do that only when the user asked.
 6. Never ask for a token or password in the conversation. The user types them: `afv login`,
    `afv set …` (hidden prompts).
+7. The plugin's guard asks the user before a command that would print a secret. If they decline,
+   use `run`; do not reword the command to get past it.
 
 | Exit | Do |
 | --- | --- |
-| 3 | Ask the user to run `afv login`. |
+| 127 | `afv` is not installed. Use the `setup` skill of this plugin, or see the README. |
+| 3 | Ask the user to run `afv login` in a terminal of their own. |
 | 4 | 1Password refused or is unreachable. Report the message; do not loop. |
 | 6 | Run `afv pull` once and look again; for an ambiguous name use one of the listed IDs. |
 | 75 | Another `afv` is writing. Try again in a few seconds. |
