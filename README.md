@@ -37,7 +37,7 @@ Independent project, not affiliated with 1Password.
 ```sh
 git clone https://github.com/VeigaPunk/allience-frontier-vault
 cd allience-frontier-vault
-./install.sh          # ~/.local/bin/afv; also --check, --dry-run, --uninstall
+./install.sh          # ~/.local/bin/afv; also --fetch-go, --check, --dry-run, --uninstall
 afv login             # paste the token
 ```
 
@@ -151,7 +151,14 @@ without printing secrets. In Claude Code, install it as a plugin:
 /plugin install allience-frontier-vault@ds4cc
 ```
 
-The plugin adds only the skill. Install `afv` itself and log in as in the [quick start](#quick-start).
+Then run `/allience-frontier-vault:setup`. Claude builds and installs `afv` from the source in the
+plugin, also on a machine without Go, and you type the token in your own terminal. The plugin has:
+
+- **the `afv` skill**, which finds items and uses secrets through `afv run`;
+- **the `setup` skill**, which installs or updates `afv`;
+- **a guard**, a hook that asks you before Claude runs a command that would print a secret, such as a
+  bare `afv get`, or opens the store or its key. It catches mistakes; it is not a sandbox.
+
 For other agents, copy the `skill/afv` folder into their skills directory.
 [PRIVACY.md](PRIVACY.md) says what is read, sent and stored.
 
@@ -159,7 +166,7 @@ For other agents, copy the `skill/afv` folder into their skills directory.
 
 ```sh
 go vet ./... && go test -race ./...   # hermetic: an in-memory 1Password
+./install_test.sh && ./hooks/guard_test.sh
 ```
 
-MIT. The libraries inside the program keep their own licenses, listed in
-[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
+MIT.
