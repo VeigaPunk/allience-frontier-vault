@@ -1,0 +1,79 @@
+# XcodeGen spec: `xcodegen generate` writes Afv.xcodeproj (not committed). Run tools/build-core.sh first.
+name: Afv
+options:
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # No team: CI builds for iPhone unsigned and the sideloading tool signs with the person's own Apple ID.
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: ""
+    "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+    "ARCHS[sdk=iphonesimulator*]": arm64
+targets:
+  Afv:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes: [Info.plist]
+      - path: ../LICENSE
+        buildPhase: resources
+      - path: ../THIRD_PARTY_NOTICES.txt
+        buildPhase: resources
+    dependencies:
+      - sdk: Security.framework
+      - sdk: CoreFoundation.framework
+      - sdk: LocalAuthentication.framework
+      - sdk: libresolv.tbd
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: afv
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        NSFaceIDUsageDescription: afv opens your vault with Face ID.
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.veigapunk.afv
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_OBJC_BRIDGING_HEADER: App/Bridging.h
+        LIBRARY_SEARCH_PATHS: $(SRCROOT)/build/core/$(PLATFORM_NAME)
+        OTHER_LDFLAGS: -lafv
+        CODE_SIGN_IDENTITY: ""
+        "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+  AfvUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: Afv
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.veigapunk.afv.uitests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Afv:
+    build:
+      targets:
+        Afv: all
+        AfvUITests: [test]
+    test:
+      targets: [AfvUITests]

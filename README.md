@@ -96,6 +96,18 @@ To build it, with the Android SDK, NDK 29 and Go: `cd android && gradle assemble
 JDK 17+). `-Pabis=x86_64` builds for an emulator. The APK has to be signed before it installs.
 [`bridge.go`](bridge.go) is how the app talks to `afv`.
 
+## iPhone app
+
+[`ios/`](ios) holds the same app for iPhone and iPad (iOS 16 or newer), around the same program. The `iOS` workflow
+builds an unsigned IPA to sideload with SideStore, AltStore or Sideloadly. It differs from the Android app where iOS does:
+
+- The key of the store lies in the Keychain, on this device only, and opens with Face ID, Touch ID or the passcode.
+  Turning the passcode off deletes it.
+- `afv` runs inside the app, because iOS starts no other programs. The vault locks when the phone locks and 25 seconds
+  after you leave the app.
+- iOS removes a copied secret after a minute by itself, and it does not travel to your other devices. The app
+  switcher shows only the logo. iOS has no way to forbid screenshots.
+
 ## How it works
 
 ```mermaid
@@ -136,7 +148,7 @@ Values shorter than four characters are not masked.
 
 ## Limitations
 
-- Linux, macOS and Android. The tests run on Linux and macOS; Windows is not supported.
+- Linux, macOS, Android and iOS. The tests run on Linux and macOS; Windows is not supported.
 - Files and documents attached to items are not pulled. Passkeys are not available through the SDK.
 - 1Password refuses `set` on an item with field types that its SDK does not support.
 - There is no delete. Do that in 1Password; the next `pull` follows.
