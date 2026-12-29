@@ -1,0 +1,9 @@
+{
+  "tag": "1.0.0",
+  "title": "afv 0.1.0",
+  "file": "afv-0.1.0.ipa",
+  "run": 52404786003,
+  "artifact": "afv-ipa",
+  "sha256": "2b368206bfe66be1cdbea51778ad2610a3e315d475389cb0820fbbecf73f7bee",
+  "notes": "## iPhone\n\n`afv-0.1.0.ipa` is the iPhone and iPad version, for iOS 16.0 or later. Install it with SideStore, AltStore or Sideloadly, which sign it with your own Apple ID; with a free Apple ID it has to be refreshed every 7 days. It was tested on the iPhone simulator, not yet on a real iPhone.\n\nSHA-256: `2b368206bfe66be1cdbea51778ad2610a3e315d475389cb0820fbbecf73f7bee`\n"
+}
