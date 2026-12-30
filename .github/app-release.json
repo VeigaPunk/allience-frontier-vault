@@ -1,0 +1,21 @@
+{
+  "tag": "v0.1.1",
+  "title": "afv 0.1.1",
+  "notes": "The apps install over 0.1.0 and keep your vault.\n\n## What is new\n\n- A new login is created in one step with its username and password, so a failed save leaves nothing half-made and **Save** tries again.\n- A login whose title already exists in that vault on 1Password is refused instead of written over.\n- Changes queue one after the other, and a double tap saves once.\n- **Replace the token** and **Fetch everything again** wait until an update is finished.\n- A failed update keeps its message in the status line.\n- An eye button shows what you typed in password and token fields.\n- If the part that holds the vault stops, the app locks once and says so.\n- On landscape phones the logo no longer overlaps the unlock buttons.\n\n## iPhone\n\n- The app switcher shows only the logo, also while a sheet or an alert is open.\n- Opening the vault shows that it is loading instead of an empty list.\n- The vault picker is a menu, so long names stay readable.\n- VoiceOver reads errors and the state of an update.\n\n`afv-0.1.1.ipa` is the iPhone and iPad version, for iOS 16.0 or later. Install it with SideStore, AltStore or Sideloadly, which sign it with your own Apple ID; with a free Apple ID it has to be refreshed every 7 days. It was tested on the iPhone simulator, not yet on a real iPhone.\n\nSHA-256:\n- `afv-0.1.1-arm64-v8a.apk`: `9ab3af1579f5b79ae7490e3b8a9303516c9a7f94542e51333cccc6701171bc29`\n- `afv-0.1.1.ipa`: `0319ffe2bc2d2b39fb7df584b553ed59a25a06829147bec4ddff7992182ebe68`\n",
+  "files": [
+    {
+      "name": "afv-0.1.1-arm64-v8a.apk",
+      "branch": "main",
+      "path": "android/afv-0.1.1-arm64-v8a.apk",
+      "sha256": "9ab3af1579f5b79ae7490e3b8a9303516c9a7f94542e51333cccc6701171bc29"
+    }
+  ],
+  "ipas": [
+    {
+      "run": 52823635842,
+      "artifact": "afv-ipa",
+      "name": "afv-0.1.1.ipa",
+      "sha256": "0319ffe2bc2d2b39fb7df584b553ed59a25a06829147bec4ddff7992182ebe68"
+    }
+  ]
+}

@@ -72,7 +72,7 @@ Reads show the last pull. To keep it fresh, run `afv pull` from cron or a system
 
 ## Android app
 
-[**Download afv for Android**](https://github.com/VeigaPunk/allience-frontier-vault/raw/main/android/afv-0.1.0-arm64-v8a.apk)
+[**Download afv for Android**](https://github.com/VeigaPunk/allience-frontier-vault/raw/main/android/afv-0.1.1-arm64-v8a.apk)
 (64-bit ARM, Android 11 or newer). It is the same program with a screen in front of it: connect once
 with the token, then search, copy, show one-time codes, and create or change logins. No third-party
 libraries beyond those of `afv` itself.
@@ -87,7 +87,7 @@ libraries beyond those of `afv` itself.
 
 To install, open the download on the phone and allow your browser to install apps when Android asks.
 To check the file first, compare it with its
-[SHA-256](android/afv-0.1.0-arm64-v8a.apk.sha256). Every version is signed with the certificate
+[SHA-256](android/afv-0.1.1-arm64-v8a.apk.sha256). Every version is signed with the certificate
 `ee529faafeffbf35937f2fb5bd421ec74fe8c91b89c18082fd7230e5e2102a32`, so updates install over the old one.
 
 <img src="android/docs/item.png" width="260" alt="A login in the app: username, hidden password, one-time code and website">
