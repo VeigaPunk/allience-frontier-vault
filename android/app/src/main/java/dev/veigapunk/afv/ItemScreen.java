@@ -32,6 +32,7 @@ final class ItemScreen {
     private final ListScreen.Item item;
     private final LinearLayout fields;
     private final View view;
+    private boolean saving;
 
     ItemScreen(MainActivity app, ListScreen.Item item) {
         this.app = app;
@@ -152,11 +153,13 @@ final class ItemScreen {
     private ImageButton edit(String ref, String label, boolean generated) {
         ImageButton more = ui.icon(R.drawable.more, "Change " + label, () -> { });
         more.setOnClickListener(anchor -> {
+            if (saving) return;
             PopupMenu popup = new PopupMenu(app, anchor, Gravity.END);
             Menu menu = popup.getMenu();
             menu.add("Replace").setOnMenuItemClickListener(m -> {
                 app.prompt("Replace " + label, "This changes the item in 1Password.", ui.field("New value", generated), "Replace", value -> {
-                    if (!value.isEmpty()) set(value, "set", ref);
+                    if (value.isEmpty()) app.tell("No value entered", "Type a new value, or choose Cancel to keep the current one.");
+                    else set(value, "set", ref);
                 });
                 return true;
             });
@@ -174,8 +177,11 @@ final class ItemScreen {
     }
 
     private void set(String stdin, String... args) {
+        if (saving) return;
+        saving = true;
         fields.setAlpha(.5f);
         core.run(stdin, r -> {
+            saving = false;
             fields.setAlpha(1);
             if (r.ok()) load();
             else app.failed(r);

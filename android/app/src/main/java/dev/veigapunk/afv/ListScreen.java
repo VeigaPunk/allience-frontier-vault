@@ -53,6 +53,7 @@ final class ListScreen {
     private final Adapter adapter = new Adapter();
     private List<Item> all = List.of(), shown = List.of();
     private boolean updating;
+    private String updateError;
 
     ListScreen(MainActivity app) {
         this.app = app;
@@ -104,15 +105,22 @@ final class ListScreen {
     private void menu(View anchor) {
         PopupMenu menu = new PopupMenu(app, anchor, Gravity.END);
         menu.getMenu().add("Lock now").setOnMenuItemClickListener(m -> { app.lock(); return true; });
-        menu.getMenu().add("Fetch everything again").setOnMenuItemClickListener(m -> { update(false, true); return true; });
-        menu.getMenu().add("Replace the token").setOnMenuItemClickListener(m -> { replaceToken(); return true; });
+        menu.getMenu().add("Fetch everything again").setEnabled(!updating).setOnMenuItemClickListener(m -> { update(false, true); return true; });
+        menu.getMenu().add("Replace the token").setEnabled(!updating).setOnMenuItemClickListener(m -> { replaceToken(); return true; });
         menu.getMenu().add("Log out").setOnMenuItemClickListener(m -> { app.confirmForget(); return true; });
         menu.show();
     }
 
     private void replaceToken() {
+        if (updating) {
+            app.tell("Update in progress", "Wait for the update to finish, then try again.");
+            return;
+        }
         app.prompt("Replace the token", "The vaults of the new service account replace the ones here.", ui.field("ops_…", true), "Replace", token -> {
-            if (!begin()) return;
+            if (!begin()) {
+                app.tell("Update in progress", "Wait for the update to finish, then try again.");
+                return;
+            }
             app.core.run(token, r -> ended(r, false), "login");
         });
     }
@@ -143,8 +151,11 @@ final class ListScreen {
                 for (int i = 0; i < a.length(); i++) vaults.put(a.getJSONObject(i).getString("id"), a.getJSONObject(i).getString("vault"));
                 adapter.notifyDataSetChanged(); // rows name their vault when there are several
                 long pulled = Instant.parse(s.getString("pulled")).toEpochMilli(), now = System.currentTimeMillis();
-                if (!updating) status.setText(now - pulled < DateUtils.MINUTE_IN_MILLIS ? "Up to date"
-                        : "Updated " + DateUtils.getRelativeTimeSpanString(pulled, now, DateUtils.MINUTE_IN_MILLIS));
+                if (!updating) {
+                    status.setText(updateError != null ? updateError : now - pulled < DateUtils.MINUTE_IN_MILLIS ? "Up to date"
+                            : "Updated " + DateUtils.getRelativeTimeSpanString(pulled, now, DateUtils.MINUTE_IN_MILLIS));
+                    status.setTextColor(ui.color(updateError != null ? R.color.alert : R.color.quiet));
+                }
                 if (refresh && now - pulled > STALE) update(true, false);
             } catch (JSONException e) {
                 app.broken(e);
@@ -191,9 +202,11 @@ final class ListScreen {
     private boolean begin() {
         if (updating) return false;
         updating = true;
+        updateError = null;
         update.setEnabled(false);
         update.setAlpha(.4f);
         status.setText("Updating…");
+        status.setTextColor(ui.color(R.color.quiet));
         return true;
     }
 
@@ -201,6 +214,8 @@ final class ListScreen {
         updating = false;
         update.setEnabled(true);
         update.setAlpha(1);
+        updateError = r.ok() || !quiet ? null
+                : r.error().isEmpty() ? "Update failed. Check the network and try again." : "Update failed: " + r.error();
         load(false);
         if (r.ok() && r.out().contains("could not be read")) app.tell("Not everything came through", r.out().strip());
         if (r.ok() || quiet) return;

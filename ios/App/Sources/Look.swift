@@ -83,10 +83,13 @@ struct Entry: View {
 
     var body: some View {
         Group {
-            if secret { SecureField(hint, text: $text, prompt: prompt) } else { TextField(hint, text: $text, prompt: prompt) }
+            if secret {
+                // Without this iOS offers to make up a password here, or to save it elsewhere.
+                SecureField(hint, text: $text, prompt: prompt).textContentType(.oneTimeCode)
+            } else {
+                TextField(hint, text: $text, prompt: prompt)
+            }
         }
-        // Without this iOS offers to make up a password here, or to save it elsewhere.
-        .textContentType(.oneTimeCode)
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .foregroundColor(.ink)

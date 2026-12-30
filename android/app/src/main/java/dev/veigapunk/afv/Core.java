@@ -25,7 +25,7 @@ import java.util.concurrent.Executors;
  * replies arrive there too, and none arrive after close.
  */
 final class Core {
-    static final int LOGGED_OUT = 3, DIED = -1;
+    static final int LOGGED_OUT = 3, BUSY = 75, DIED = -1;
 
     record Reply(int code, String out, String error) {
         boolean ok() { return code == 0; }

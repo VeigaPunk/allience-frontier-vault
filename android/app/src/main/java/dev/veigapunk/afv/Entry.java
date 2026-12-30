@@ -4,7 +4,6 @@ import android.graphics.Paint;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
-import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -91,17 +90,21 @@ final class Entry {
     }
 
     View locked() {
-        FrameLayout page = new FrameLayout(app);
+        LinearLayout page = ui.column();
+        page.addView(new View(app), new LinearLayout.LayoutParams(1, 0, 1f));
         ImageView mark = mark();
         mark.setContentDescription("afv is locked");
-        page.addView(mark, new FrameLayout.LayoutParams(ui.dp(120), ui.dp(120), Gravity.CENTER));
+        LinearLayout.LayoutParams markAt = new LinearLayout.LayoutParams(ui.dp(120), ui.dp(120));
+        markAt.gravity = Gravity.CENTER_HORIZONTAL;
+        page.addView(mark, markAt);
+        page.addView(new View(app), new LinearLayout.LayoutParams(1, 0, 1f));
         TextView unlock = ui.primary("Unlock", app::unlock);
         LinearLayout foot = ui.column();
         foot.setPadding(ui.dp(24), 0, ui.dp(24), ui.dp(16));
         foot.addView(unlock, Ui.wide());
         foot.addView(ui.gap(4));
         foot.addView(ui.action("Log out", app::confirmForget), Ui.wide());
-        page.addView(foot, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        page.addView(foot, Ui.wide());
         return page;
     }
 

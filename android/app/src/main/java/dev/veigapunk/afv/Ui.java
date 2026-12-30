@@ -12,6 +12,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -104,6 +105,27 @@ final class Ui {
         v.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         v.setSaveEnabled(false);
         return v;
+    }
+
+    /** Wraps a secret field with an eye button that shows or hides what is being typed. */
+    View secret(EditText field, String label) {
+        FrameLayout wrap = new FrameLayout(context);
+        field.setPadding(dp(16), dp(14), dp(56), dp(14));
+        wrap.addView(field, new FrameLayout.LayoutParams(-1, -1));
+        ImageButton eye = icon(R.drawable.show, "Show " + label, () -> { });
+        eye.setOnClickListener(v -> {
+            boolean shown = (field.getInputType() & InputType.TYPE_MASK_VARIATION) == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD;
+            int start = field.getSelectionStart(), end = field.getSelectionEnd();
+            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                    | (shown ? InputType.TYPE_TEXT_VARIATION_PASSWORD : InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD));
+            field.setTypeface(Typeface.DEFAULT); // password fields start out monospaced
+            if (start >= 0 && end >= 0) field.setSelection(Math.min(start, field.length()), Math.min(end, field.length()));
+            field.requestFocus();
+            eye.setImageResource(shown ? R.drawable.show : R.drawable.hide);
+            eye.setContentDescription((shown ? "Show " : "Hide ") + label);
+        });
+        wrap.addView(eye, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END | Gravity.CENTER_VERTICAL));
+        return wrap;
     }
 
     GradientDrawable shape(int fill, int stroke, float radius) {

@@ -21,6 +21,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.security.keystore.KeyPermanentlyInvalidatedException;
+import android.text.InputType;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -154,6 +155,11 @@ public final class MainActivity extends Activity {
         else show(new Entry(this).login(), null);
     }
 
+    private void died() {
+        lock();
+        tell("afv stopped unexpectedly", "Unlock and try again.");
+    }
+
     void unlock() {
         if (core != null || !alive()) return;
         Cipher cipher;
@@ -180,7 +186,7 @@ public final class MainActivity extends Activity {
         StringBuilder hex = new StringBuilder(64);
         for (byte b : key) hex.append(Character.forDigit(b >> 4 & 15, 16)).append(Character.forDigit(b & 15, 16));
         Arrays.fill(key, (byte) 0);
-        core = new Core(this, hex.toString(), this::lock);
+        core = new Core(this, hex.toString(), this::died);
     }
 
     /** First login: make a key, seal it behind the screen lock, then let afv fetch the vaults. */
@@ -260,7 +266,9 @@ public final class MainActivity extends Activity {
 
     /** Explains a failed command. */
     void failed(Core.Reply r) {
+        if (r.code() == Core.DIED) return; // died() explains the lock once; per-request dialogs would be dismissed
         if (r.code() == Core.LOGGED_OUT) forget("afv holds no login on this phone any more.");
+        else if (r.code() == Core.BUSY) tell("afv is busy", "Another change is being saved. Try again in a moment.");
         else tell("That did not work", r.error());
     }
 
@@ -280,7 +288,11 @@ public final class MainActivity extends Activity {
     void prompt(String title, String message, EditText field, String yes, Typed then) {
         FrameLayout frame = new FrameLayout(this);
         frame.setPadding(ui.dp(24), ui.dp(12), ui.dp(24), 0);
-        frame.addView(field);
+        if ((field.getInputType() & InputType.TYPE_MASK_VARIATION) == InputType.TYPE_TEXT_VARIATION_PASSWORD) {
+            frame.addView(ui.secret(field, "value"), new FrameLayout.LayoutParams(-1, -2));
+        } else {
+            frame.addView(field);
+        }
         AlertDialog d = new AlertDialog.Builder(this).setTitle(title).setMessage(message).setView(frame)
                 .setPositiveButton(yes, (x, w) -> then.with(field.getText().toString())).setNegativeButton("Cancel", null).create();
         d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
