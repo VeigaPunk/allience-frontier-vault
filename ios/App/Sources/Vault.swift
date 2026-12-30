@@ -39,6 +39,7 @@ final class Vault: ObservableObject {
     @Published private(set) var groups: [Group] = []
     @Published private(set) var status = ""
     @Published private(set) var updating = false
+    @Published private(set) var loading = false
     @Published private(set) var connecting = false
     @Published var problem: String?
     @Published var notice: Notice?
@@ -76,6 +77,7 @@ final class Vault: ObservableObject {
         groups = []
         status = ""
         updating = false
+        loading = false
         path = []
         making = false
         notice = nil
@@ -89,6 +91,7 @@ final class Vault: ObservableObject {
         do {
             let key = try await KeyBox.open()
             guard open(key) else { return }
+            loading = true
             place = .open
             await load(refresh: true)
         } catch KeyBox.Trouble.cancelled {
@@ -124,6 +127,7 @@ final class Vault: ObservableObject {
             let reply = await core.run(["login"], stdin: token)
             guard core === self.core else { return }
             if reply.ok {
+                loading = true
                 place = .open
                 await load(refresh: false)
                 return
@@ -205,13 +209,16 @@ final class Vault: ObservableObject {
     }
 
     func failed(_ reply: Reply) {
-        if reply.code == Reply.loggedOut { forget("afv holds no login on this device any more.") } else { tell("That did not work", reply.error) }
+        if reply.code == Reply.loggedOut { forget("afv holds no login on this device any more.") }
+        else if reply.code == Reply.busy { tell("afv is busy", "Another change is being saved. Try again in a moment.") }
+        else { tell("That did not work", reply.error) }
     }
 
     func tell(_ title: String, _ message: String) { notice = Notice(title: title, message: message) }
 
     /// Reads the local store. With refresh, also asks 1Password when the copy is getting old.
     func load(refresh: Bool) async {
+        defer { loading = false }
         guard let list = await run(["ls", "--json"]) else { return }
         guard list.ok else { return failed(list) }
         guard let found = try? JSONDecoder().decode([Item].self, from: Data(list.out.utf8)) else {
@@ -236,7 +243,10 @@ final class Vault: ObservableObject {
 
     /// Quiet: started by the app itself, so a failure only shows in the status line.
     func update(quiet: Bool = false, full: Bool = false, token: String? = nil) async {
-        guard !updating, core != nil else { return }
+        guard !updating, core != nil else {
+            if updating, token != nil { tell("Update in progress", "Wait for the update to finish, then try again.") }
+            return
+        }
         updating = true
         status = "Updating…"
         let args = token != nil ? ["login"] : full ? ["pull", "--full"] : ["pull"]

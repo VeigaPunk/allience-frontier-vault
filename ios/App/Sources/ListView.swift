@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Every item, narrowed by the search field.
 struct ListView: View {
@@ -7,6 +8,7 @@ struct ListView: View {
     @State private var token = ""
     @State private var replacing = false
     @State private var leaving = false
+    @State private var lastStatus = ""
 
     private var shown: [Item] {
         let words = search.lowercased().split(whereSeparator: \.isWhitespace)
@@ -27,6 +29,7 @@ struct ListView: View {
                 HStack(spacing: 0) {
                     Text(vault.status).font(.subheadline).foregroundColor(.quiet).frame(maxWidth: .infinity, alignment: .leading)
                     Glyph(symbol: "plus", label: "New login") {
+                        if vault.loading { return }
                         if vault.groups.isEmpty {
                             vault.tell("No vault yet", "Give the service account a vault in 1Password first, then update.")
                         } else {
@@ -39,7 +42,10 @@ struct ListView: View {
                 .padding(.leading, 20)
                 .padding(.trailing, 4)
                 let rows = shown
-                if rows.isEmpty {
+                if vault.loading {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if rows.isEmpty {
                     Text(vault.items.isEmpty
                         ? "The service account sees no items. Add some to its vault in 1Password, then update."
                         : "Nothing matches “\(search.trimmingCharacters(in: .whitespaces))”.")
@@ -74,13 +80,20 @@ struct ListView: View {
             Text("The vaults of the new service account replace the ones here.")
         }
         .modifier(LogOut(shown: $leaving))
+        .onChange(of: vault.status) { status in
+            guard !status.isEmpty, status != lastStatus else { return }
+            lastStatus = status
+            UIAccessibility.post(notification: .announcement, argument: status)
+        }
     }
 
     private var menu: some View {
         Menu {
             Button("Lock now") { vault.lock() }
             Button("Fetch everything again") { Task { await vault.update(full: true) } }
+                .disabled(vault.updating)
             Button("Replace the token") { replacing = true }
+                .disabled(vault.updating)
             Button("Log out", role: .destructive) { leaving = true }
         } label: {
             Image(systemName: "ellipsis").font(.system(size: 19)).foregroundColor(.ink).frame(width: 46, height: 46).contentShape(Rectangle())

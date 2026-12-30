@@ -62,6 +62,39 @@ func set(ctx context.Context, r remote, s *store, target ref, mode setMode, valu
 	return "updated", nil
 }
 
+// createLogin makes a login from all its fields in one Create, and never changes an item
+// that is already in the vault. The store must have been pulled just before.
+func createLogin(ctx context.Context, r remote, s *store, vaultName, title, username, password string) error {
+	v, err := s.findVault(vaultName)
+	if err != nil {
+		return err
+	}
+	if !isMissing(v, title) {
+		return fail(exitFailure, "this vault already has an item called %q", title)
+	}
+	if password == "" {
+		password = generate(32)
+	}
+	it := op.Item{Title: title, Category: op.ItemCategoryLogin, VaultID: v.ID}
+	if username != "" {
+		if err := putField(&it, ref{field: "username"}, username); err != nil {
+			return err
+		}
+	}
+	if err := putField(&it, ref{field: "password"}, password); err != nil {
+		return err
+	}
+	made, err := r.Create(ctx, op.ItemCreateParams{
+		Title: it.Title, Category: it.Category, VaultID: v.ID, Fields: it.Fields, Sections: it.Sections,
+	})
+	if err != nil {
+		return upstream(err)
+	}
+	at := slices.IndexFunc(s.Vaults, func(x vault) bool { return x.ID == v.ID })
+	s.Vaults[at].Items = append(s.Vaults[at].Items, made)
+	return nil
+}
+
 func isMissing(v vault, name string) bool {
 	return !slices.ContainsFunc(v.Items, func(i op.Item) bool { return i.ID == name || strings.EqualFold(i.Title, name) })
 }

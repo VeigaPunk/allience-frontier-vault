@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct AfvApp: App {
@@ -10,16 +11,7 @@ struct AfvApp: App {
             Root()
                 .environmentObject(vault)
                 .tint(.ink)
-                .overlay {
-                    // The app switcher shows this instead of the vault.
-                    if phase != .active {
-                        ZStack {
-                            Color.paper
-                            Mark().frame(width: 120, height: 120)
-                        }
-                        .ignoresSafeArea()
-                    }
-                }
+                .modifier(SwitcherCover())
                 .onChange(of: phase) { vault.phase($0) }
         }
     }
@@ -89,6 +81,9 @@ struct LoginView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .sheet(isPresented: $licenses) { LicensesView() }
+        .onChange(of: vault.problem) { problem in
+            if let problem, !problem.isEmpty { UIAccessibility.post(notification: .announcement, argument: problem) }
+        }
     }
 
     private func step(_ number: String, _ words: String) -> some View {
@@ -170,5 +165,54 @@ struct LogOut: ViewModifier {
         } message: {
             Text("This deletes the token and every password afv keeps on this device. 1Password is not changed.\n\nTo end the access of the token itself, revoke the service account on 1password.com.")
         }
+    }
+}
+
+/// The app switcher shows only the logo. Sheets and alerts sit above Root, so a window of their own
+/// covers them too.
+private struct SwitcherCover: ViewModifier {
+    @Environment(\.scenePhase) private var phase
+
+    func body(content: Content) -> some View {
+        content
+            .overlay { if phase != .active { LogoCover() } }
+            .onAppear { CoverWindow.shared.show(phase != .active) }
+            .onChange(of: phase) { CoverWindow.shared.show($0 != .active) }
+    }
+}
+
+private struct LogoCover: View {
+    var body: some View {
+        ZStack {
+            Color.paper
+            Mark().frame(width: 120, height: 120)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+private final class CoverWindow {
+    static let shared = CoverWindow()
+    private var window: UIWindow?
+
+    func show(_ shown: Bool) {
+        if !shown {
+            window?.isHidden = true
+            return
+        }
+        let scene = window?.windowScene ?? UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState != .unattached }
+        guard let scene else { return }
+        if window == nil || window?.windowScene !== scene {
+            let cover = UIWindow(windowScene: scene)
+            cover.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 10)
+            cover.rootViewController = UIHostingController(rootView: LogoCover())
+            // Never takes key-window status or touches from the windows underneath.
+            cover.isUserInteractionEnabled = false
+            window = cover
+        }
+        window?.frame = scene.coordinateSpace.bounds
+        window?.isHidden = false
     }
 }

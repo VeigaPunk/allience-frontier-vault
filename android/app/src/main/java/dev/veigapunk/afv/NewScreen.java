@@ -9,6 +9,9 @@ import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -66,7 +69,7 @@ final class NewScreen {
         EditText v = ui.field(hint, secret);
         LinearLayout.LayoutParams at = Ui.wide();
         at.topMargin = ui.dp(12);
-        body.addView(v, at);
+        body.addView(secret ? ui.secret(v, "password") : v, at);
         return v;
     }
 
@@ -81,29 +84,33 @@ final class NewScreen {
             problem(name.isEmpty() ? "Give it a title." : "A title cannot contain a slash here.");
             return;
         }
-        // `set` would change an existing item of that name, so look first.
+        // new-login also checks 1Password under the store lock, so a stale list cannot overwrite anything.
         if (list.has(id, name)) {
             problem("This vault already has “" + name + "”. Pick another title, or open that item to change it.");
             return;
         }
+        String user = username.getText().toString().strip(), pass = password.getText().toString();
+        String payload;
+        try {
+            payload = new JSONObject().put("vault", id).put("title", name)
+                    .put("username", user).put("password", pass).toString();
+        } catch (JSONException e) {
+            app.broken(e);
+            return;
+        }
         problem(null);
         busy(true);
-        String item = id + "/" + name, user = username.getText().toString().strip(), pass = password.getText().toString();
-        Core.Then done = r -> {
+        app.core.run(payload, r -> {
             busy(false);
-            list.load(false);
-            if (r.ok()) app.showList();
-            else app.failed(r);
-        };
-        Runnable secret = () -> {
-            if (pass.isEmpty()) app.core.run("", done, "set", item + "/password", "--generate");
-            else app.core.run(pass, done, "set", item + "/password");
-        };
-        if (user.isEmpty()) secret.run();
-        else app.core.run(user, r -> {
-            if (r.ok()) secret.run();
-            else done.with(r);
-        }, "set", item + "/username");
+            if (r.ok()) {
+                list.load(false);
+                app.showList();
+            } else if (r.code() == Core.LOGGED_OUT || r.code() == Core.BUSY || r.code() == Core.DIED || r.error().isEmpty()) {
+                app.failed(r);
+            } else {
+                problem(r.error());
+            }
+        }, "new-login");
     }
 
     private void busy(boolean busy) {

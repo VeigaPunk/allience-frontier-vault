@@ -2,6 +2,7 @@ import Foundation
 
 struct Reply {
     static let loggedOut = 3
+    static let busy = 75
     static let gone = -1
 
     var code: Int

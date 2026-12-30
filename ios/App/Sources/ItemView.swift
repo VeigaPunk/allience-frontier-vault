@@ -62,7 +62,7 @@ struct ItemView: View {
             if row.field.type == "Concealed" { SecureField("New value", text: $typed) } else { TextField("New value", text: $typed) }
             Button("Replace") {
                 let value = typed
-                if !value.isEmpty { set(["set", row.ref], value) }
+                if value.isEmpty { vault.tell("No value entered", "Type a new value, or choose Cancel to keep the current one.") } else { set(["set", row.ref], value) }
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
@@ -94,6 +94,7 @@ struct ItemView: View {
     }
 
     private func set(_ args: [String], _ stdin: String) {
+        guard !saving else { return }
         saving = true
         Task {
             let reply = await vault.run(args, stdin: stdin)
@@ -143,6 +144,7 @@ struct ItemView: View {
             Image(systemName: "ellipsis").font(.system(size: 19)).foregroundColor(.ink).frame(width: 46, height: 46).contentShape(Rectangle())
         }
         .accessibilityLabel("Change " + row.label)
+        .disabled(saving)
     }
 
     private func lines(_ label: String, _ value: String, secret: Bool = false) -> some View {
@@ -201,10 +203,12 @@ struct CodeView: View {
         .onTapGesture { if !code.isEmpty { vault.copy(label, code, secret: true) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
-        .accessibilityValue(code.map(String.init).joined(separator: " "))
-        .accessibilityAddTraits(.isButton)
+        .accessibilityValue(missing ? "No code available" : code.map(String.init).joined(separator: " "))
+        .accessibilityAddTraits(traits)
         .accessibilityAction { if !code.isEmpty { vault.copy(label, code, secret: true) } }
     }
+
+    private var traits: AccessibilityTraits { code.isEmpty ? [] : .isButton }
 
     private var spaced: String { String(code.prefix(code.count / 2)) + " " + String(code.dropFirst(code.count / 2)) }
 }

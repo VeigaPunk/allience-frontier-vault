@@ -22,7 +22,7 @@ import (
 	"golang.org/x/term"
 )
 
-const version = "0.1.0"
+const version = "0.1.1"
 
 const (
 	exitFailure   = 1
@@ -115,15 +115,16 @@ func (a *app) dispatch(ctx context.Context, args []string) (int, error) {
 		flags    string // space separated; NAME= takes a value, NAME=* may repeat
 		run      func(context.Context, *options) (int, error)
 	}{
-		"login":  {0, 0, "", a.login},
-		"pull":   {0, 0, "--full", a.pull},
-		"ls":     {0, -1, "--json", a.ls},
-		"show":   {1, 1, "--json", a.show},
-		"get":    {1, 1, "", a.get},
-		"run":    {1, -1, "-e=* --env-file=* --no-mask", a.run},
-		"set":    {1, 1, "--generate --rotate --length=", a.set},
-		"status": {0, 0, "--json", a.status},
-		"logout": {0, 0, "", a.logout},
+		"login":     {0, 0, "", a.login},
+		"pull":      {0, 0, "--full", a.pull},
+		"ls":        {0, -1, "--json", a.ls},
+		"show":      {1, 1, "--json", a.show},
+		"get":       {1, 1, "", a.get},
+		"run":       {1, -1, "-e=* --env-file=* --no-mask", a.run},
+		"set":       {1, 1, "--generate --rotate --length=", a.set},
+		"new-login": {0, 0, "", a.newLogin},
+		"status":    {0, 0, "--json", a.status},
+		"logout":    {0, 0, "", a.logout},
 	}[cmd]
 	if !ok {
 		return 0, fail(exitUsage, "unknown command %q; see: afv help", cmd)
@@ -480,6 +481,49 @@ func (a *app) set(ctx context.Context, o *options) (int, error) {
 		}
 	}
 	fmt.Fprintln(a.stdout, result)
+	return 0, nil
+}
+
+// newLogin is the create-only login for the apps: JSON {vault,title,username,password} on
+// stdin, so no secret is an argument. An empty password generates one. Not listed in usage.
+func (a *app) newLogin(ctx context.Context, _ *options) (int, error) {
+	raw, err := io.ReadAll(a.stdin)
+	if err != nil {
+		return 0, err
+	}
+	var in struct {
+		Vault    string `json:"vault"`
+		Title    string `json:"title"`
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return 0, fail(exitUsage, "expected JSON login fields on stdin")
+	}
+	vaultName, title := strings.TrimSpace(in.Vault), strings.TrimSpace(in.Title)
+	if vaultName == "" || title == "" {
+		return 0, fail(exitUsage, "a vault and a title are needed")
+	}
+	release, err := a.paths.lockStore()
+	if err != nil {
+		return 0, err
+	}
+	defer release()
+	s, err := a.paths.load()
+	if err != nil {
+		return 0, err
+	}
+	r, _, err := a.refresh(ctx, s, false)
+	if err != nil {
+		return 0, err
+	}
+	if err := createLogin(ctx, r, s, vaultName, title, in.Username, in.Password); err != nil {
+		return 0, err
+	}
+	if err := a.paths.save(s); err != nil {
+		return 0, fmt.Errorf("1Password has the change, the local store does not (run: afv pull): %w", err)
+	}
+	fmt.Fprintln(a.stdout, "created")
 	return 0, nil
 }
 

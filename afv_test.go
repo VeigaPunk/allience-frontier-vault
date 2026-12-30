@@ -8,8 +8,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,12 +21,13 @@ import (
 
 // fake is an in-memory 1Password that counts calls and enforces item versions.
 type fake struct {
-	vaults []op.VaultOverview
-	items  map[string][]op.Item
-	broken map[string]bool // item IDs that cannot be read
-	calls  []string
-	err    error
-	clock  time.Time
+	vaults    []op.VaultOverview
+	items     map[string][]op.Item
+	broken    map[string]bool // item IDs that cannot be read
+	calls     []string
+	err       error
+	createErr error
+	clock     time.Time
 }
 
 func (f *fake) touch(vaultID string) time.Time {
@@ -63,6 +67,9 @@ func (f *fake) GetAll(_ context.Context, v string, ids []string) (out []op.Respo
 
 func (f *fake) Create(_ context.Context, p op.ItemCreateParams) (op.Item, error) {
 	f.calls = append(f.calls, "create")
+	if f.createErr != nil {
+		return op.Item{}, f.createErr
+	}
 	it := op.Item{ID: "new-" + p.Title, Title: p.Title, Category: p.Category, VaultID: p.VaultID, Fields: p.Fields, Sections: p.Sections, Version: 1, UpdatedAt: f.touch(p.VaultID)}
 	f.items[p.VaultID] = append(f.items[p.VaultID], it)
 	return it, nil
@@ -492,5 +499,384 @@ func TestBridge(t *testing.T) {
 	}
 	if err := h.bridge(context.Background(), strings.NewReader(`{"key":"short"}`), io.Discard); err == nil {
 		t.Error("a short key was accepted")
+	}
+}
+
+func loginPayload(vault, title, user, pass string) string {
+	b, _ := json.Marshal(map[string]string{"vault": vault, "title": title, "username": user, "password": pass})
+	return string(b)
+}
+
+func TestNewLoginCreatesOnceAndRefusesExisting(t *testing.T) {
+	h := loggedIn(t)
+	if out := h.ok(loginPayload("v1", "New Site", "sam@example.com", "s3cret-pass-123"), "new-login"); out != "created\n" {
+		t.Fatal(out)
+	}
+	h.calls("vaults", "create") // one Create with both fields, never Put
+	if got := h.ok("", "get", "v1/New Site/username"); got != "sam@example.com\n" {
+		t.Error(got)
+	}
+	if got := h.ok("", "get", "v1/New Site/password"); got != "s3cret-pass-123\n" {
+		t.Error(got)
+	}
+
+	// Someone adds "shared title" to 1Password after this phone's last pull; local store is stale.
+	before, err := os.ReadFile(h.paths.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := h.paths.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.findItem("v1", "shared title"); err == nil {
+		t.Fatal("local store is not stale for this test")
+	}
+	other := op.Item{ID: "remote9", Title: "shared title", Category: op.ItemCategoryLogin, VaultID: "v1", Version: 1,
+		UpdatedAt: h.remote.touch("v1"), Fields: []op.ItemField{
+			{ID: "username", Title: "username", FieldType: op.ItemFieldTypeText, Value: "owner"},
+			{ID: "password", Title: "password", FieldType: op.ItemFieldTypeConcealed, Value: "original-pass"},
+		}}
+	h.remote.items["v1"] = append(h.remote.items["v1"], other)
+	countBefore := len(h.remote.items["v1"])
+	msg := h.fails(exitFailure, loginPayload("v1", "Shared Title", "intruder", "brand-new-secret-pw"), "new-login")
+	h.calls("vaults", "list", "get") // refreshed first, then refused with no Create or Put
+	if strings.Contains(msg, "brand-new-secret-pw") || strings.Contains(msg, "intruder") {
+		t.Error("secret or username in error:", msg)
+	}
+	if len(h.remote.items["v1"]) != countBefore || !slices.Equal(h.remote.items["v1"][countBefore-1].Fields, other.Fields) {
+		t.Error("the existing item was changed:", h.remote.items["v1"][countBefore-1])
+	}
+	if after, _ := os.ReadFile(h.paths.store); !bytes.Equal(before, after) {
+		t.Error("a refused create rewrote the local store")
+	}
+
+	// Empty password generates one; a vault title works; an empty username is left out.
+	h.ok(loginPayload("Dev", "Generated", "", ""), "new-login")
+	if got := h.ok("", "get", "v1/Generated/password"); len(got) != 33 {
+		t.Errorf("generated password length %d, want 32", len(got)-1)
+	}
+
+	// A failed Create leaves no partial item behind, so retrying the same form succeeds.
+	h.remote.createErr = errors.New("network down")
+	beforeFail, _ := os.ReadFile(h.paths.store)
+	h.fails(exitUpstream, loginPayload("v1", "Retried", "retry-user", "retry-pass-99"), "new-login")
+	if afterFail, _ := os.ReadFile(h.paths.store); !bytes.Equal(beforeFail, afterFail) {
+		t.Error("a failed Create changed the local store")
+	}
+	if got := h.fails(exitNotFound, "", "get", "v1/Retried"); !strings.Contains(got, "no item") {
+		t.Error(got)
+	}
+	h.remote.createErr = nil
+	h.ok(loginPayload("v1", "Retried", "retry-user", "retry-pass-99"), "new-login")
+	if got := h.ok("", "get", "v1/Retried/password"); got != "retry-pass-99\n" {
+		t.Error(got)
+	}
+
+	for _, bad := range []string{
+		`{"vault":"v1","title":"x","password":"topsecretpw"`,
+		loginPayload("v1", "  ", "u", "topsecretpw"),
+		loginPayload("", "title", "u", "topsecretpw"),
+	} {
+		if msg := h.fails(exitUsage, bad, "new-login"); strings.Contains(msg, "topsecretpw") {
+			t.Error("password leaked in usage error:", msg)
+		}
+	}
+	if msg := h.fails(exitNotFound, loginPayload("no-such-vault", "title", "u", "topsecretpw"), "new-login"); strings.Contains(msg, "topsecretpw") {
+		t.Error("password leaked:", msg)
+	}
+}
+
+func TestWriteCommand(t *testing.T) {
+	for _, args := range [][]string{{"login"}, {"pull", "--full"}, {"set", "v/x/password"}, {"new-login"}, {"logout"}} {
+		if !writeCommand(args) {
+			t.Errorf("%v should queue as a write", args)
+		}
+	}
+	for _, args := range [][]string{nil, {"ls", "--json"}, {"show", "x"}, {"get", "x"}, {"status"}, {"run", "--", "true"}} {
+		if writeCommand(args) {
+			t.Errorf("%v is a read and must not take writeMu", args)
+		}
+	}
+}
+
+type hookRemote struct {
+	remote
+	vaults func(ctx context.Context) ([]op.VaultOverview, error)
+}
+
+func (h hookRemote) Vaults(ctx context.Context) ([]op.VaultOverview, error) {
+	return h.vaults(ctx)
+}
+
+type bridgeClient struct {
+	t   *testing.T
+	inW *io.PipeWriter
+	enc *json.Encoder
+
+	mu  sync.Mutex
+	got map[int]response
+	rev chan struct{}
+}
+
+func newBridgeClient(t *testing.T, h *harness, key string) (*bridgeClient, func()) {
+	t.Helper()
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	c := &bridgeClient{t: t, inW: inW, enc: json.NewEncoder(inW), got: map[int]response{}, rev: make(chan struct{})}
+	done := make(chan error, 1)
+	go func() { done <- h.bridge(context.Background(), inR, outW) }()
+	go func() {
+		dec := json.NewDecoder(outR)
+		for {
+			var r response
+			if err := dec.Decode(&r); err != nil {
+				return
+			}
+			c.mu.Lock()
+			c.got[r.ID] = r
+			close(c.rev)
+			c.rev = make(chan struct{})
+			c.mu.Unlock()
+		}
+	}()
+	if err := c.enc.Encode(hello{key}); err != nil {
+		t.Fatal(err)
+	}
+	var once sync.Once
+	stop := func() {
+		once.Do(func() {
+			inW.Close()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Errorf("bridge: %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				buf := make([]byte, 1<<20)
+				n := runtime.Stack(buf, true)
+				t.Errorf("bridge did not end; stacks:\n%s", buf[:n])
+			}
+			outW.Close()
+			inR.Close()
+			outR.Close()
+		})
+	}
+	return c, stop
+}
+
+func (c *bridgeClient) send(id int, args []string, stdin string) {
+	c.t.Helper()
+	if err := c.enc.Encode(request{ID: id, Args: args, Stdin: stdin}); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+func (c *bridgeClient) peek(id int) (response, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r, ok := c.got[id]
+	return r, ok
+}
+
+func (c *bridgeClient) wait(id int, timeout time.Duration) response {
+	c.t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		c.mu.Lock()
+		r, ok := c.got[id]
+		rev := c.rev
+		c.mu.Unlock()
+		if ok {
+			return r
+		}
+		left := time.Until(deadline)
+		if left <= 0 {
+			c.t.Fatalf("no reply to request %d within %v", id, timeout)
+		}
+		timer := time.NewTimer(left)
+		select {
+		case <-rev:
+		case <-timer.C:
+		}
+		timer.Stop()
+	}
+}
+
+func TestBridgeQueuesWritesButNotReads(t *testing.T) {
+	h := newHarness(t)
+	entered := make(chan struct{}, 4)
+	release := make(chan struct{})
+	var hold atomic.Bool
+	h.dial = func(context.Context, string) (remote, error) {
+		return hookRemote{remote: h.remote, vaults: func(ctx context.Context) ([]op.VaultOverview, error) {
+			if hold.Load() {
+				entered <- struct{}{}
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
+			return h.remote.Vaults(ctx)
+		}}, nil
+	}
+	c, stop := newBridgeClient(t, h, strings.Repeat("ab", 32))
+	defer stop()
+
+	c.send(1, []string{"login"}, "ops_token")
+	if r := c.wait(1, 10*time.Second); r.Code != 0 {
+		t.Fatalf("login: %+v", r)
+	}
+	hold.Store(true)
+	c.send(2, []string{"pull"}, "") // write 1: holds writeMu and lockStore, stalls in Vaults
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("pull did not reach Vaults")
+	}
+
+	// Reads must finish while a write is mid-flight.
+	c.send(3, []string{"ls", "--json"}, "")
+	if r := c.wait(3, 5*time.Second); r.Code != 0 {
+		t.Errorf("ls during write: %+v", r)
+	}
+	c.send(4, []string{"status", "--json"}, "")
+	if r := c.wait(4, 5*time.Second); r.Code != 0 {
+		t.Errorf("status during write: %+v", r)
+	}
+
+	// More writes queue instead of failing on lockStore with exit 75.
+	c.send(5, []string{"new-login"}, loginPayload("v1", "Queued Login", "quser", "qpass"))
+	c.send(6, []string{"set", "v1/i1/password"}, "written-later")
+	time.Sleep(150 * time.Millisecond)
+	for _, id := range []int{5, 6} {
+		if r, ok := c.peek(id); ok {
+			t.Fatalf("write %d did not wait its turn: %+v", id, r)
+		}
+	}
+
+	hold.Store(false)
+	close(release)
+	for _, id := range []int{2, 5, 6} {
+		if r := c.wait(id, 10*time.Second); r.Code != 0 {
+			t.Errorf("request %d failed: %+v", id, r)
+		}
+	}
+	for i, want := range map[int]string{7: "written-later\n", 8: "quser\n", 9: "qpass\n"} {
+		ref := map[int]string{7: "v1/i1/password", 8: "v1/Queued Login/username", 9: "v1/Queued Login/password"}[i]
+		c.send(i, []string{"get", ref}, "")
+		if r := c.wait(i, 5*time.Second); r.Code != 0 || r.Out != want {
+			t.Errorf("get %s = %+v, want %q", ref, r, want)
+		}
+	}
+	stop() // all bridge goroutines have finished; safe to inspect remote items
+
+	n := 0
+	for _, it := range h.remote.items["v1"] {
+		if it.Title == "Queued Login" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("Queued Login exists %d times", n)
+	}
+}
+
+func TestBridgeEOFStopsInFlight(t *testing.T) {
+	h := newHarness(t)
+	entered := make(chan struct{}, 1)
+	cancelled := make(chan struct{}, 1)
+	var hold atomic.Bool
+	var vaultsCalls atomic.Int32
+	h.dial = func(context.Context, string) (remote, error) {
+		return hookRemote{remote: h.remote, vaults: func(ctx context.Context) ([]op.VaultOverview, error) {
+			vaultsCalls.Add(1)
+			if hold.Load() {
+				entered <- struct{}{}
+				select {
+				case <-ctx.Done():
+					cancelled <- struct{}{}
+					return nil, ctx.Err()
+				}
+			}
+			return h.remote.Vaults(ctx)
+		}}, nil
+	}
+	c, stop := newBridgeClient(t, h, strings.Repeat("ab", 32))
+	defer stop() // also releases inR and outR once EOF cleanup has run
+
+	c.send(1, []string{"login"}, "ops_token")
+	if r := c.wait(1, 10*time.Second); r.Code != 0 {
+		t.Fatalf("login: %+v", r)
+	}
+	hold.Store(true)
+	c.send(2, []string{"pull"}, "")
+	c.send(3, []string{"set", "v1/i1/password"}, "never-written") // queued behind pull on writeMu
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("pull did not reach Vaults")
+	}
+
+	// Close only the bridge's input, as when the app process dies. cancel must run before
+	// running.Wait so both the in-flight pull and the write queued behind it stop.
+	c.inW.Close()
+	stop() // fails on its own after 5s if the bridge hangs
+
+	select {
+	case <-cancelled:
+	default:
+		t.Error("the in-flight pull's context was not cancelled")
+	}
+	if n := vaultsCalls.Load(); n != 2 { // login and pull; the queued set never dialed
+		t.Errorf("Vaults called %d times, want 2", n)
+	}
+	for _, call := range h.remote.calls {
+		if call == "put" || call == "create" {
+			t.Errorf("a write reached 1Password after EOF: %v", h.remote.calls)
+		}
+	}
+}
+
+func TestBridgeEOFFinishesAChange(t *testing.T) {
+	h := newHarness(t)
+	entered, release := make(chan struct{}, 1), make(chan struct{})
+	var hold atomic.Bool
+	h.dial = func(context.Context, string) (remote, error) {
+		return hookRemote{remote: h.remote, vaults: func(ctx context.Context) ([]op.VaultOverview, error) {
+			if hold.Load() {
+				entered <- struct{}{}
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
+			return h.remote.Vaults(ctx)
+		}}, nil
+	}
+	c, stop := newBridgeClient(t, h, strings.Repeat("ab", 32))
+	defer stop()
+
+	c.send(1, []string{"login"}, "ops_token")
+	if r := c.wait(1, 10*time.Second); r.Code != 0 {
+		t.Fatalf("login: %+v", r)
+	}
+	hold.Store(true)
+	c.send(2, []string{"set", "v1/i1/password"}, "typed-before-locking")
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("set did not reach Vaults")
+	}
+
+	// The app locks: its end of the pipe closes while the change is on its way.
+	c.inW.Close()
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	stop()
+	if !slices.Contains(h.remote.calls, "put") {
+		t.Errorf("the change was dropped: %v", h.remote.calls)
 	}
 }
